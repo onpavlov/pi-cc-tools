@@ -179,6 +179,7 @@ type PatchState = {
 	/** Untouched prototype methods, recorded so a reload can replace stale closures. */
 	originalRender?: (this: unknown, width: number) => string[];
 	originalMouse?: (this: unknown, event: unknown) => unknown;
+	originalUpdateResult?: (this: unknown, result: any, isPartial?: boolean) => void;
 	enabled: boolean;
 	revealAll: boolean;
 	ui?: ExtensionContext["ui"];
@@ -197,6 +198,8 @@ type PatchState = {
 	/** Ids the transcript announced. Anything else is subagent/nested activity. */
 	announced: Set<string>;
 	toolStartAt: Map<string, number>;
+	/** Completion clock per call, including results that carry no durationMs. */
+	toolFinishedAt?: Map<string, number>;
 	/** Highest elapsed value already shown per tool call: the row never rewinds. */
 	shownSeconds?: Map<string, number>;
 	thinkingStartAt: number;
@@ -644,12 +647,18 @@ function elapsedSeconds(st: PatchState, component: any): number {
 	if (!running && typeof recorded === "number") {
 		seconds = Math.max(0, Math.round(recorded / 1000));
 	} else {
+		let end = Date.now();
+		if (!running) {
+			const finished = (st.toolFinishedAt ??= new Map());
+			end = finished.get(id) ?? end;
+			finished.set(id, end);
+		}
 		let started = st.toolStartAt.get(id);
-		if (!started) {
-			started = Date.now();
+		if (started === undefined) {
+			started = end;
 			st.toolStartAt.set(id, started);
 		}
-		seconds = Math.max(0, Math.round((Date.now() - started) / 1000));
+		seconds = Math.max(0, Math.round((end - started) / 1000));
 	}
 	// A component pi recreates mid-call (navigation, compaction) must not restart
 	// the clock; the row only ever moves forward while the call is in flight.
@@ -1104,6 +1113,7 @@ function installPatch(): PatchState {
 	let st: PatchState;
 	let originalRender = proto.render;
 	let originalMouse = proto.handleMouse;
+	const originalUpdateResult = previous?.originalUpdateResult ?? proto.updateResult;
 	if (previous?.originalRender && previous.originalMouse) {
 		// /reload: keep the counters but swap the stale closures for this load's code.
 		st = previous;
@@ -1141,6 +1151,20 @@ function installPatch(): PatchState {
 	st.loadToken = LOAD_TOKEN;
 	st.originalRender = originalRender;
 	st.originalMouse = originalMouse;
+	st.originalUpdateResult = originalUpdateResult;
+
+	// A completed row may be hidden until the user reveals it minutes later.
+	// Capture completion here, not on its first finished frame, and leave the
+	// result untouched: a blocked/failed call need not carry durationMs.
+	proto.updateResult = function (result: any, isPartial = false): void {
+		originalUpdateResult.call(this, result, isPartial);
+		if (isPartial || !this.toolCallId) return;
+		const id = String(this.toolCallId);
+		const finished = (st.toolFinishedAt ??= new Map());
+		if (finished.has(id)) return;
+		finished.set(id, Date.now());
+		trace(`T finish id=${id} ms=${result?.durationMs ?? "?"}`);
+	};
 
 	proto.render = function (width: number): string[] {
 		if (!st.enabled || this.expanded) return originalRender.call(this, width);
@@ -1337,6 +1361,7 @@ export default function (pi: ExtensionAPI) {
 	if (!sessionHeld(st)) {
 		st.live = null;
 		st.toolStartAt.clear();
+		st.toolFinishedAt?.clear();
 		st.thinkingStartAt = 0;
 		stopTicker(st);
 	}
@@ -1359,6 +1384,7 @@ export default function (pi: ExtensionAPI) {
 		st.live = null;
 		st.announced = new Set();
 		st.toolStartAt.clear();
+		st.toolFinishedAt?.clear();
 		st.settled = new Set();
 		st.thinkingStartAt = 0;
 		st.nested = new Map();
@@ -1489,6 +1515,7 @@ export default function (pi: ExtensionAPI) {
 		st.runs = new Map();
 		st.announced = new Set();
 		st.toolStartAt.clear();
+		st.toolFinishedAt?.clear();
 		st.shownSeconds = new Map();
 		st.settled = new Set();
 		st.thinkingStartAt = 0;

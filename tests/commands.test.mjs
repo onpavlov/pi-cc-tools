@@ -107,6 +107,42 @@ test("clicking the summary row reveals and hides the calls", async () => {
 	assert.match(box.rows()[0], /ran 1 shell command/, "second click hides again");
 });
 
+test("revealing an older failed call without durationMs keeps its completion time", async () => {
+	const realNow = Date.now;
+	let now = realNow();
+	Date.now = () => now;
+	try {
+		await emit("session_start", {}, { ui, sessionManager: { getBranch: () => [] } });
+		await emit("before_agent_start", { messageType: "user" }, { ui });
+		await emit(
+			"message_end",
+			{ message: { role: "assistant", content: [{ type: "toolCall", id: "cmd-no-duration", name: "bash", arguments: {} }] } },
+			{ ui },
+		);
+		const box = tree();
+		const call = box.add(tool("bash", "cmd-no-duration", { command: "python3 script.py" }));
+		call.markExecutionStarted();
+		box.text();
+		now += 1200;
+		call.updateResult(toolResult({ isError: true, durationMs: undefined }));
+		await emit("agent_before_settle", {}, { ui });
+		// The user has moved on before opening the old turn's tool list.
+		await emit("before_agent_start", { messageType: "user" }, { ui });
+		now += 60_000;
+		const click = { type: "click", button: "left", x: 1, y: 1, height: 5, width: 80 };
+		call.handleMouse(click);
+		assert.match(box.rows()[0], /Running python3 · 1s ✗$/);
+		call.handleMouse(click);
+		assert.match(box.rows()[0], /ran 1 shell command/);
+		now += 60_000;
+		call.handleMouse(click);
+		assert.match(box.rows()[0], /Running python3 · 1s ✗$/);
+		call.handleMouse(click);
+	} finally {
+		Date.now = realNow;
+	}
+});
+
 test("clicking the summary asks for a repaint", async () => {
 	const { call } = await settledRun();
 	const before = ticks;

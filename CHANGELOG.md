@@ -3,6 +3,23 @@
 Releases before `0.8.4` are documented in the GitHub release notes:
 https://github.com/onpavlov/pi-cc-tools/releases
 
+## 0.8.6 - 2026-11-11
+
+### Fixed
+
+- Finished tool durations no longer grow when the summary is clicked to reveal or hide tool rows.
+  Failed or blocked calls may return no `durationMs`; their completion time is now captured when
+  the final result arrives instead of recalculated from the current clock on every render.
+- Hidden rows and recreated components keep the original completion time without changing tool
+  results or session messages. Partial results still leave the live timer running.
+- Reloaded renderer closures preserve completion timing without stacking result wrappers.
+
+### Tests
+
+- 152 offline tests, 13 files: five new regressions cover successful and failed calls without
+  `durationMs`, recreated completed components, repeated reveal of an older failed call, and
+  completion timing across a closure reload.
+
 ## 0.8.5 - 2026-11-06
 
 ### Fixed

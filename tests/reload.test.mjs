@@ -74,9 +74,11 @@ test("installing twice from one module reuses the state and does not stack", asy
 
 	const state = proto[PATCH];
 	const wrapper = proto.render;
+	const updateResult = proto.updateResult;
 	install(api);
 	assert.equal(proto[PATCH], state, "same state object");
 	assert.equal(proto.render, wrapper, "same wrapper");
+	assert.equal(proto.updateResult, updateResult, "same result wrapper");
 	assert.equal(box.frame().length, 3, "rows are drawn once, not once per install");
 });
 
@@ -91,6 +93,32 @@ test("a reload swaps the closures but keeps counters", async () => {
 	assert.notEqual(proto.render, wrapperBefore, "the stale closure is replaced");
 	assert.equal(proto[PATCH].runs.size, runsBefore, "counts survive the reload");
 	assert.ok(reloaded.handlers.size > 0, "the new module registered its handlers");
+});
+
+test("a reload preserves completion timing without stacking result wrappers", async () => {
+	const realNow = Date.now;
+	let now = realNow();
+	Date.now = () => now;
+	try {
+		await emit("session_start", {}, { ui, sessionManager: { getBranch: () => [] } });
+		await emit("before_agent_start", { messageType: "user" }, { ui });
+		const call = tool("bash", "reload-no-duration", { command: "python3 script.py" });
+		call.markExecutionStarted();
+		const box = tree();
+		box.add(call);
+		box.text();
+		now += 2200;
+		call.updateResult(toolResult({ isError: true, durationMs: undefined }));
+		const originalUpdateResult = proto[PATCH].originalUpdateResult;
+		const wrapper = proto.updateResult;
+		await evaluateAgain(readFileSync(EXTENSION_PATH, "utf8"));
+		assert.notEqual(proto.updateResult, wrapper, "the result closure is replaced");
+		assert.equal(proto[PATCH].originalUpdateResult, originalUpdateResult, "no result wrapper is nested");
+		now += 60_000;
+		assert.match(box.rows()[0], /· 2s ✗$/);
+	} finally {
+		Date.now = realNow;
+	}
 });
 
 test("the reloaded module's code answers immediately", async () => {

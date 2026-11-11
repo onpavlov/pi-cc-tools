@@ -91,6 +91,54 @@ test("a finished call keeps its row and stops the timer", async () => {
 	assert.match(box.rows()[0], /Running sleep · 8s ✓$/, "the row stays readable while the model thinks");
 });
 
+for (const isError of [false, true]) {
+	test(`a ${isError ? "failed" : "successful"} call without durationMs freezes at completion`, async () => {
+		const realNow = Date.now;
+		let now = realNow();
+		Date.now = () => now;
+		try {
+			await startTurn();
+			const call = tool("bash", `tick-no-duration-${isError}`, { command: "python3 script.py" });
+			call.markExecutionStarted();
+			const box = boxFor(call);
+			assert.match(box.rows()[0], /· 0s$/);
+			now += 2400;
+			const result = toolResult({ isError, durationMs: undefined });
+			const originalResult = structuredClone(result);
+			call.updateResult(result);
+			// No completed frame is drawn until long after the result arrived.
+			now += 60_000;
+			assert.match(box.rows()[0], isError ? /· 2s ✗$/ : /· 2s ✓$/);
+			now += 60_000;
+			assert.match(box.rows()[0], isError ? /· 2s ✗$/ : /· 2s ✓$/);
+			assert.deepEqual(result, originalResult, "timing must not be written into the tool result");
+		} finally {
+			Date.now = realNow;
+		}
+	});
+}
+
+test("a recreated completed component keeps its original completion time", async () => {
+	const realNow = Date.now;
+	let now = realNow();
+	Date.now = () => now;
+	try {
+		await startTurn();
+		const call = tool("bash", "tick-recreated-done", { command: "python3 script.py" });
+		call.markExecutionStarted();
+		const box = boxFor(call);
+		box.text();
+		now += 3200;
+		call.updateResult(toolResult({ isError: true, durationMs: undefined }));
+		now += 60_000;
+		const recreated = tool("bash", "tick-recreated-done", { command: "python3 script.py" });
+		recreated.updateResult(toolResult({ isError: true, durationMs: undefined }));
+		assert.match(boxFor(recreated).rows()[0], /· 3s ✗$/);
+	} finally {
+		Date.now = realNow;
+	}
+});
+
 test("a partial result carrying durationMs 0 does not reset the timer", async () => {
 	await startTurn();
 	const call = tool("bash", "tick-zero", { command: "sleep 9" });

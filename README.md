@@ -68,7 +68,8 @@ pi -e ./pi-cc-tools/extensions/cc-tools/index.ts   # try it for one run
 Only the newest call has the line. A finished call keeps it — with a green check next to the
 duration, or a red cross when it failed — until the next call replaces it at once. The line is
 therefore never blank: consecutive short commands change its text instead of making it blink, and
-the last finished row stays put while the model thinks.
+the last finished row stays put while the model thinks. Its duration stays fixed when revealed again,
+including failed or blocked calls whose result has no recorded duration.
 
 The second line is what the call runs: a shell command for `bash`, the first meaningful line of the
 script for `codemode` (its `// @options:` hint and blank lines are skipped). A `codemode` script can
@@ -179,7 +180,7 @@ when the elapsed timer arms and fires, and what a settle persisted.
 ## Development
 
 ```bash
-npm test        # 147 offline tests, no model and no terminal
+npm test        # 152 offline tests, no model and no terminal
 ```
 
 The tests import the extension through `jiti` the same way Pi does, drive lifecycle events through a

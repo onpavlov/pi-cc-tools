@@ -1,6 +1,6 @@
 # Tests for `extensions/cc-tools/index.ts`
 
-Offline tests for the Claude-Code-style tool renderer. No model, no terminal, no
+152 offline tests for the Claude-Code-style tool renderer. No model, no terminal, no
 real session: they import the extension through `jiti` the same way pi does,
 drive lifecycle events through a stub `ExtensionAPI`, and render components
 through the container pi's transcript uses.
@@ -33,13 +33,13 @@ CC_TOOLS_EXTENSION=/tmp/variant.ts npm test
 | `summary.test.mjs` | category phrases and their order, singular/plural, `×N` list for other tools, mcp name shortening, thinking threshold, `1m`/`2m 5s` durations, worked-time fallback, the summary band (marker, rule, blank lines), one summary per run, replay counts |
 | `layout.test.mjs` | widths 1…200 for live/summary/fallback rows, all-rows mode keeping every call's row and closing with the summary band last, the rule spanning each width, the one-column band without a rule, zero and negative widths, ellipsis cut, ANSI styling not inflating the measured width |
 | `state.test.mjs` | `agent_before_settle` / `agent_settled` persistence, settle idempotency, new prompt vs custom-message runs, `agent_start` reopening, `message_end` counting and dedupe, `session_start`/`session_shutdown` resets, replay of a whole branch |
-| `ticker.test.mjs` | the elapsed-seconds timer: arming, advancing, partial results, missing `requestRender`, stopping when the call finishes or the run settles, per-call restart, recorded duration, a finished row staying put without repaints |
+| `ticker.test.mjs` | the elapsed-seconds timer: arming, advancing, partial results, missing `requestRender`, stopping when the call finishes or the run settles, per-call restart, recorded duration, completion timing without `durationMs` (success, failure, and recreated components), a finished row staying put without repaints |
 | `pulse.test.mjs` | the live marker's glow: the phase curve (bounded, a pure function of the clock), hue and chroma held while the lightness travels both sides of the accent, one-cell width at every phase, animation cadence, plain fallback without concrete theme colours (including a custom theme handing out strings), static dot on a finished row, static summary band, the timer stopping on `/cc-tools off` and `reveal` |
 | `thinking.test.mjs` | hidden-thinking placeholder removal, blank-line cleanup, thinking-only messages, label-driven matching, behaviour when compact tools are off |
-| `commands.test.mjs` | `/cc-tools on\|off\|toggle\|reveal\|hide`, invalid option, click-to-reveal (the revealed rows keep the live row shape), clicks that belong to the host |
+| `commands.test.mjs` | `/cc-tools on\|off\|toggle\|reveal\|hide`, invalid option, click-to-reveal (the revealed rows keep the live row shape), repeated reveal of an older failed call without `durationMs`, clicks that belong to the host |
 | `settings.test.mjs` | the `/cc-tools` menu (opens with the persisted values, a change is applied and written, escape closes it, a non-TUI mode is refused, a corrupt file falls back) and the settings file: the state written by an earlier session is restored on install, shortcuts persist as well |
 | `nested-session.test.mjs` | a nested session in one process (`@tintinweb/pi-subagents` runs a subagent through `createAgentSession`): its factory does not reset the parent's live run, its tool calls never enter the parent's run or its counters, its `session_shutdown` leaves the parent's rows alone, the parent still settles with its summary, and a session that shut down hands ownership to the next one |
-| `reload.test.mjs` | `/reload` semantics: an older copy's wrapper switched off, a repeated install not stacking, a reload swapping closures while keeping counters, the new code rendering immediately, the thinking filter rebuilding, parent tracking rebuilt, and the run map a reload clears being rebuilt from the branch instead of leaving fallback rows |
+| `reload.test.mjs` | `/reload` semantics: an older copy's wrapper switched off, a repeated install not stacking, a reload swapping closures while keeping counters, the new code rendering immediately, completion timing surviving a closure reload without stacking result wrappers, the thinking filter rebuilding, parent tracking rebuilt, and the run map a reload clears being rebuilt from the branch instead of leaving fallback rows |
 | `robustness.test.mjs` | legacy patch state disabled on load, double install (`/reload`) not double-wrapping, orphan components, missing `toolCallId`, missing theme, throwing lifecycle context, opt-in tracing |
 
 ## Adding a test
@@ -98,6 +98,7 @@ Each of these was a real bug; the test named in brackets fails if it comes back.
 | The row blinking out between short commands | `live-row: a finished call keeps its row until the run settles into its summary`, `live-row: the next call replaces a finished row without a blank frame` |
 | A done row still claiming to run | `live-row: a finished call keeps its row until the run settles into its summary` |
 | A finished row still requesting repaints | `ticker: a finished call keeps its row and stops the timer` |
+| A failed/blocked call's timer growing whenever its tools are revealed | `commands: revealing an older failed call without durationMs keeps its completion time`, `ticker: a failed call without durationMs freezes at completion` |
 | A failed call marked with a green check | `live-row: the check and the cross use the theme's success and error tokens` |
 | A settled call reappearing as an activity row when the run is reopened | `state: agent_start reopens a settled run…` |
 | Timer jumping back from `1s` to `0s` mid-call | `ticker: a partial result carrying durationMs 0 does not reset the timer` |
