@@ -1,6 +1,6 @@
 # Tests for `extensions/cc-tools/index.ts`
 
-152 offline tests for the Claude-Code-style tool renderer. No model, no terminal, no
+171 offline tests for the Claude-Code-style tool renderer. No model, no terminal, no
 real session: they import the extension through `jiti` the same way pi does,
 drive lifecycle events through a stub `ExtensionAPI`, and render components
 through the container pi's transcript uses.

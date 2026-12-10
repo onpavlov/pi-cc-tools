@@ -93,24 +93,29 @@ const KEEP = { enabled: true, revealAll: false, keepFileChanges: true };
 
 // ---------------------------------------------------------------------------
 test("a settled edit keeps the host's own output", async () => {
-	useSettings(KEEP);
-	await settle([["fc-edit-1", "edit"]]);
+	await useSettings(KEEP);
+	await settle([
+		["fc-edit-1", "edit"],
+		["fc-patch-1", "apply_patch"],
+	]);
 	const box = tree();
 	box.add(finished("edit", "fc-edit-1", EDIT_ARGS));
+	box.add(finished("apply_patch", "fc-patch-1", EDIT_ARGS));
 
 	const rows = box.rows();
-	assert.ok(
-		rows.some((row) => row.includes(HIDDEN_OUTPUT)),
-		"the call's own output is in the transcript",
+	assert.equal(
+		rows.filter((row) => row.includes(HIDDEN_OUTPUT)).length,
+		2,
+		"both calls keep their own output",
 	);
 	assert.ok(
-		!rows.some((row) => row.includes("Editing")),
-		"the compact row is gone",
+		!rows.some((row) => row.includes("Editing") || row.includes("Patching")),
+		"the compact rows are gone",
 	);
 });
 
 test("the kept block is exactly the host render", async () => {
-	useSettings(KEEP);
+	await useSettings(KEEP);
 	// A shell call after the edit keeps the summary band off the edit's own block.
 	await settle([
 		["fc-edit-2", "edit"],
@@ -123,7 +128,7 @@ test("the kept block is exactly the host render", async () => {
 });
 
 test("a settled write keeps the host's own output", async () => {
-	useSettings(KEEP);
+	await useSettings(KEEP);
 	await settle([["fc-write-1", "write"]]);
 	const box = tree();
 	box.add(finished("write", "fc-write-1", WRITE_ARGS));
@@ -134,7 +139,7 @@ test("a settled write keeps the host's own output", async () => {
 });
 
 test("with the setting off a settled edit collapses as before", async () => {
-	useSettings({ enabled: true, revealAll: false, keepFileChanges: false });
+	await useSettings({ enabled: true, revealAll: false, keepFileChanges: false });
 	await settle([
 		["fc-off-1", "edit"],
 		["fc-off-2", "write"],
@@ -152,7 +157,7 @@ test("with the setting off a settled edit collapses as before", async () => {
 });
 
 test("two changes keep the order of their calls", async () => {
-	useSettings(KEEP);
+	await useSettings(KEEP);
 	await settle([
 		["fc-order-1", "edit"],
 		["fc-order-2", "bash"],
@@ -176,8 +181,42 @@ test("two changes keep the order of their calls", async () => {
 	assert.ok(!text.includes("Writing"), "no compact row for the write call");
 });
 
+test("a click inside the kept block expands the call", async () => {
+	await useSettings(KEEP);
+	await settle([
+		["fc-click-1", "bash"],
+		["fc-click-2", "edit"],
+	]);
+	const box = tree();
+	const other = box.add(finished("bash", "fc-click-1", { command: "git status" }));
+	const call = box.add(finished("edit", "fc-click-2", EDIT_ARGS));
+
+	const lines = call.render(80);
+	const diffLine = lines.findIndex((line) => line.includes(HIDDEN_OUTPUT)) + 1;
+	const bandLine = lines.findIndex((line) => line.includes("edited 1 file")) + 1;
+	assert.ok(diffLine > 0 && bandLine > diffLine, "the block sits above the band");
+
+	const at = (y, height) => ({ type: "click", button: "left", x: 1, y, height, width: 80 });
+	assert.equal(call.handleMouse(at(diffLine, lines.length))?.handled, true, "pi handles the click");
+	assert.equal(call.expanded, true, "the call opens like every other call");
+	assert.deepEqual(other.render(80), [], "the layout did not switch to all rows");
+
+	const fresh = box.add(finished("edit", "fc-click-2", EDIT_ARGS));
+	const freshLines = fresh.render(80);
+	const freshBand = freshLines.findIndex((line) => line.includes("edited 1 file")) + 1;
+	assert.deepEqual(
+		fresh.handleMouse(at(freshBand, freshLines.length)),
+		{ handled: true },
+		"the band still toggles the layout",
+	);
+	assert.ok(other.render(80).join("\n").includes("Running git"), "the band switched every row on");
+	// The click left the renderer in all rows mode: the next test has to reload
+	// the settings file instead of trusting the cached ones.
+	appliedSettings = undefined;
+});
+
 test("the summary band follows the last kept block", async () => {
-	useSettings(KEEP);
+	await useSettings(KEEP);
 	await settle([
 		["fc-band-1", "bash"],
 		["fc-band-2", "edit"],
@@ -197,7 +236,7 @@ test("the summary band follows the last kept block", async () => {
 });
 
 test("a custom tool renderer is passed through untouched", async () => {
-	useSettings(KEEP);
+	await useSettings(KEEP);
 	await settle([
 		["fc-custom-1", "write"],
 		["fc-custom-2", "bash"],
@@ -229,7 +268,7 @@ test("a custom tool renderer is passed through untouched", async () => {
 });
 
 test("expanding a kept call keeps the host output", async () => {
-	useSettings(KEEP);
+	await useSettings(KEEP);
 	await settle([
 		["fc-expand-1", "edit"],
 		["fc-expand-2", "bash"],
@@ -244,7 +283,7 @@ test("expanding a kept call keeps the host output", async () => {
 });
 
 test("an open run still draws a single row", async () => {
-	useSettings(KEEP);
+	await useSettings(KEEP);
 	await startRun();
 	await emit(
 		"message_end",
@@ -267,7 +306,7 @@ test("an open run still draws a single row", async () => {
 });
 
 test("a reopened run keeps the blocks already settled", async () => {
-	useSettings(KEEP);
+	await useSettings(KEEP);
 	await settle([["fc-reopen-1", "edit"]]);
 	const box = tree();
 	box.add(finished("edit", "fc-reopen-1", EDIT_ARGS));
@@ -286,7 +325,7 @@ test("a reopened run keeps the blocks already settled", async () => {
 });
 
 test("all rows mode draws file changes natively", async () => {
-	useSettings({ enabled: true, revealAll: true, keepFileChanges: true });
+	await useSettings({ enabled: true, revealAll: true, keepFileChanges: true });
 	await settle([
 		["fc-rows-1", "edit"],
 		["fc-rows-2", "bash"],
@@ -303,7 +342,7 @@ test("all rows mode draws file changes natively", async () => {
 });
 
 test("all rows mode before the settle still draws rows", async () => {
-	useSettings({ enabled: true, revealAll: true, keepFileChanges: true });
+	await useSettings({ enabled: true, revealAll: true, keepFileChanges: true });
 	await startRun();
 	await emit("message_end", assistantWith([["fc-rows-open-1", "edit"]]), { ui });
 	const box = tree();
@@ -314,7 +353,7 @@ test("all rows mode before the settle still draws rows", async () => {
 });
 
 test("replaying a session keeps the blocks", async () => {
-	useSettings(KEEP);
+	await useSettings(KEEP);
 	const branch = [
 		{ type: "message", message: { role: "user", content: "change the file" } },
 		{
@@ -332,7 +371,7 @@ test("replaying a session keeps the blocks", async () => {
 });
 
 test("a reload keeps the setting and the blocks", async () => {
-	useSettings(KEEP);
+	await useSettings(KEEP);
 	await settle([
 		["fc-reload-1", "edit"],
 		["fc-reload-2", "bash"],
@@ -347,7 +386,7 @@ test("a reload keeps the setting and the blocks", async () => {
 });
 
 test("the summary still counts the changes", async () => {
-	useSettings(KEEP);
+	await useSettings(KEEP);
 	await settle([
 		["fc-sum-1", "edit"],
 		["fc-sum-2", "write"],
@@ -362,7 +401,7 @@ test("the summary still counts the changes", async () => {
 });
 
 test("with the renderer off the setting changes nothing", async () => {
-	useSettings({ enabled: false, revealAll: false, keepFileChanges: true });
+	await useSettings({ enabled: false, revealAll: false, keepFileChanges: true });
 	await settle([["fc-host-1", "edit"]]);
 	const make = () => finished("edit", "fc-host-1", EDIT_ARGS);
 

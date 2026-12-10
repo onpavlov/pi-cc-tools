@@ -44,19 +44,25 @@ import {
 
 const SETTINGS_FILE = (): string => join(getAgentDir(), "cc-tools.json");
 
-function loadSettings(): { enabled?: boolean; revealAll?: boolean } {
+/** Renderer settings kept between sessions, in `cc-tools.json` under the agent directory. */
+type RendererSettings = { enabled: boolean; revealAll: boolean; keepFileChanges: boolean };
+
+function loadSettings(): Partial<RendererSettings> {
 	try {
 		const raw = JSON.parse(readFileSync(SETTINGS_FILE(), "utf8"));
-		const out: { enabled?: boolean; revealAll?: boolean } = {};
+		const out: Partial<RendererSettings> = {};
 		if (typeof raw?.enabled === "boolean") out.enabled = raw.enabled;
 		if (typeof raw?.revealAll === "boolean") out.revealAll = raw.revealAll;
+		// A file written before the setting existed has no key, and that means off.
+		// Only a file that cannot be read at all leaves the state as it was.
+		out.keepFileChanges = raw?.keepFileChanges === true;
 		return out;
 	} catch {
 		return {};
 	}
 }
 
-function saveSettings(settings: { enabled: boolean; revealAll: boolean }): void {
+function saveSettings(settings: RendererSettings): void {
 	try {
 		mkdirSync(dirname(SETTINGS_FILE()), { recursive: true });
 		writeFileSync(SETTINGS_FILE(), `${JSON.stringify(settings, null, 2)}\n`);
@@ -182,6 +188,8 @@ type PatchState = {
 	originalUpdateResult?: (this: unknown, result: any, isPartial?: boolean) => void;
 	enabled: boolean;
 	revealAll: boolean;
+	/** Keep the host's own output of file changes in a settled turn. */
+	keepFileChanges: boolean;
 	ui?: ExtensionContext["ui"];
 	/**
 	 * Session that owns this state. One process can host a nested session (a
@@ -317,7 +325,28 @@ function shortToolName(name: string): string {
 	return name.slice("mcp__".length).replace(/__/g, ":");
 }
 
+/**
+ * The tools that change files. One list for the whole file: the summary's
+ * `edited N files` and the blocks kept in the transcript must never disagree
+ * about what counts as a change.
+ */
+function isFileChangeTool(toolName: string): boolean {
+	switch (toolName) {
+		case "edit":
+		case "write":
+		case "apply_patch":
+		case "multi_edit":
+			return true;
+		default:
+			return false;
+	}
+}
+
 function countTool(run: Run, toolName: string): void {
+	if (isFileChangeTool(toolName)) {
+		run.counts.edit++;
+		return;
+	}
 	switch (toolName) {
 		case "read":
 			run.counts.read++;
@@ -331,12 +360,6 @@ function countTool(run: Run, toolName: string): void {
 		case "shell":
 		case "powershell":
 			run.counts.shell++;
-			return;
-		case "edit":
-		case "write":
-		case "apply_patch":
-		case "multi_edit":
-			run.counts.edit++;
 			return;
 		case "Agent":
 		case "agent":
@@ -856,6 +879,17 @@ function successorRow(st: PatchState, component: any): any {
 	return undefined;
 }
 
+/**
+ * Whether a call keeps the host's own output in the transcript. The turn has to
+ * be over: while it runs, the activity slot still shows one row. A turn reopened
+ * for a retry keeps the blocks already shown instead of hiding history.
+ */
+function keepsNativeOutput(st: PatchState, component: any, run: Run): boolean {
+	if (!st.keepFileChanges || !isFileChangeTool(String(component.toolName))) return false;
+	if (stillRunning(component)) return false;
+	return run.finished || st.settled?.has(String(component.toolCallId)) === true;
+}
+
 /** Fill a live row up to the slot height, so a short row leaves the same gap. */
 function inSlot(st: PatchState, lines: string[]): string[] {
 	const height = Math.max(LIVE_SLOT_LINES, st.slotLines ?? 0);
@@ -1129,6 +1163,7 @@ function installPatch(): PatchState {
 			patched: true,
 			enabled: true,
 			revealAll: false,
+			keepFileChanges: false,
 			live: null,
 			runs: new Map(),
 			announced: new Set(),
@@ -1145,6 +1180,7 @@ function installPatch(): PatchState {
 	st.thinkingStartAt ??= 0;
 	st.enabled ??= true;
 	st.revealAll ??= false;
+	st.keepFileChanges ??= false;
 	Object.assign(st, loadSettings());
 	st.live ??= null;
 	st.version = PATCH_VERSION;
@@ -1175,12 +1211,21 @@ function installPatch(): PatchState {
 		// In all rows mode every call keeps its own row; the summary band closes the run.
 		if (st.revealAll) {
 			const run = runOf(st, this);
+			const kept = run !== null && keepsNativeOutput(st, this, run);
 			const summary = run !== null && run.finished && this.toolCallId === summaryOwner(run);
 			if (process.env.PI_CC_TOOLS_DEBUG) {
-				trace(`R id=${this.toolCallId} name=${this.toolName} revealed res=${this.result ? 1 : 0} exec=${this.executionStarted ? 1 : 0} fin=${run?.finished ? 1 : 0} summary=${summary ? 1 : 0}`);
+				trace(`R id=${this.toolCallId} name=${this.toolName} revealed kept=${kept ? 1 : 0} res=${this.result ? 1 : 0} exec=${this.executionStarted ? 1 : 0} fin=${run?.finished ? 1 : 0} summary=${summary ? 1 : 0}`);
 			}
-			const rows = revealedRow(st, this, width);
-			if (run !== null && summary) return [...rows, ...summaryRow(st, run, width)];
+			// A kept file change replaces the row with the tool's own output; the turn's
+			// last call still closes the run with the summary band underneath.
+			const rows = run && kept ? originalRender.call(this, width) : revealedRow(st, this, width);
+			if (run !== null && summary) {
+				// Only a block needs the guard below: a row drawn by us has nothing to
+				// click but the band.
+				this.__ccBandAt = run && kept ? rows.length + 1 : 0;
+				return [...rows, ...summaryRow(st, run, width)];
+			}
+			this.__ccBandAt = 0;
 			return rows;
 		}
 		const run = runOf(st, this);
@@ -1188,8 +1233,10 @@ function installPatch(): PatchState {
 		const owner = run && !run.finished ? slotOwner(st, run) : undefined;
 		const id = String(this.toolCallId);
 		const settled = st.settled?.has(id) === true;
+		const kept = run !== null && keepsNativeOutput(st, this, run);
 		let decision = "no-run";
-		if (run?.finished) decision = this.toolCallId === summaryOwner(run) ? "summary" : "hidden";
+		if (kept) decision = "kept";
+		else if (run?.finished) decision = this.toolCallId === summaryOwner(run) ? "summary" : "hidden";
 		else if (run) decision = settled ? "settled" : this.toolCallId === owner ? "live" : "hidden";
 		const key = `${decision}|${this.result ? 1 : 0}|${this.executionStarted ? 1 : 0}|${run?.finished ? 1 : 0}`;
 		if (this.__ccDecision !== key) {
@@ -1200,7 +1247,19 @@ function installPatch(): PatchState {
 			}
 		}
 		if (!run) return fallbackRow(this, width);
-		if (run.finished) return this.toolCallId === summaryOwner(run) ? summaryRow(st, run, width) : [];
+		if (kept) {
+			// The host's own renderer draws the whole block — the diff, the written
+			// file, a custom tool's output — and nothing here restyles it.
+			const block = originalRender.call(this, width);
+			const ownsBand = run.finished && this.toolCallId === summaryOwner(run);
+			this.__ccBandAt = ownsBand ? block.length + 1 : 0;
+			return ownsBand ? [...block, ...summaryRow(st, run, width)] : block;
+		}
+		if (run.finished) {
+			const ownsBand = this.toolCallId === summaryOwner(run);
+			this.__ccBandAt = 0;
+			return ownsBand ? summaryRow(st, run, width) : [];
+		}
 		if (this.toolCallId !== slotOwner(st, run)) return [];
 		// A settled row stays collapsed even when a retry reopens the run: it keeps
 		// the slot blank instead of dropping it, so nothing below moves.
@@ -1214,7 +1273,13 @@ function installPatch(): PatchState {
 	proto.handleMouse = function (event: any): any {
 		if (st.enabled && !this.expanded && event.type === "click" && event.button === "left") {
 			const run = runOf(st, this);
-			if (run?.finished && this.toolCallId === summaryOwner(run)) {
+			// Only the summary band toggles the layout. A kept file change draws the
+			// same component as the band, so a click inside the diff must stay pi's:
+			// pi expands the call, and switching every row to the other layout from a
+			// click on a line of code would be a surprise.
+			const bandAt = typeof this.__ccBandAt === "number" ? this.__ccBandAt : 0;
+			const onBand = bandAt === 0 || event.y >= bandAt;
+			if (run?.finished && onBand && this.toolCallId === summaryOwner(run)) {
 				st.revealAll = !st.revealAll;
 				this.ui?.requestRender?.();
 				return { handled: true };
@@ -1534,7 +1599,7 @@ export default function (pi: ExtensionAPI) {
 	// asking for frames, and the change is written out for the next session.
 	const applyState = (): void => {
 		if (!st.enabled || st.revealAll) stopTicker(st);
-		saveSettings({ enabled: st.enabled, revealAll: st.revealAll });
+		saveSettings({ enabled: st.enabled, revealAll: st.revealAll, keepFileChanges: st.keepFileChanges });
 	};
 
 	pi.registerCommand("cc-tools", {
