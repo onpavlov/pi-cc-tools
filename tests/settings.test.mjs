@@ -16,6 +16,7 @@ import {
 	makeUi,
 	reloadExtension as evaluateExtension,
 	runTests,
+	strip,
 	test,
 	toolResult,
 	tree,
@@ -72,7 +73,7 @@ test("outside the TUI the menu points at the shortcuts", async () => {
 	const notices = [];
 	await command.handler("", { mode: "rpc", ui: makeUi({ notify: (message, level) => notices.push({ message, level }) }) });
 	assert.equal(notices.at(-1).level, "error");
-	assert.match(notices.at(-1).message, /on\|off\|toggle\|reveal\|hide/);
+	assert.match(notices.at(-1).message, /on\|off\|toggle\|reveal\|hide\|edit-keep\|edit-collapse/);
 });
 
 test("the state written by an earlier session is applied on install", async () => {
@@ -80,13 +81,14 @@ test("the state written by an earlier session is applied on install", async () =
 	assert.match(box.rows()[0], /Running git/, "revealed rows come back");
 });
 
-test("the menu opens with both settings at their persisted values", async () => {
+test("the menu opens with all three settings at their persisted values", async () => {
 	const { component } = await openMenu();
-	const text = component.render(80).join("\n");
+	const text = strip(component.render(80).join("\n"));
 	assert.match(text, /cc-tools settings/);
 	assert.match(text, /Claude Code style rows/);
 	assert.match(text, /on\b/);
-	assert.match(text, /all rows/);
+	assert.match(text, /Tool rows\s+all rows/);
+	assert.match(text, /File changes\s+collapse/);
 });
 
 test("turning the renderer off in the menu persists the change", async () => {
@@ -171,6 +173,26 @@ test("the file changes setting is restored from the file", async () => {
 		(await settledEdit("set-keep-3")).text().includes(HIDDEN_OUTPUT),
 		"a broken file keeps the enabled setting",
 	);
+});
+
+test("the menu shows the file changes setting", async () => {
+	await applySettingsFile({ enabled: true, revealAll: false, keepFileChanges: true });
+	const { component } = await openMenu();
+	assert.match(strip(component.render(80).join("\n")), /File changes\s+keep/);
+
+	await applySettingsFile({ enabled: true, revealAll: false });
+	const { component: collapsed } = await openMenu();
+	assert.match(strip(collapsed.render(80).join("\n")), /File changes\s+collapse/);
+});
+
+test("switching file changes in the menu persists the change", async () => {
+	await applySettingsFile({ enabled: true, revealAll: false, keepFileChanges: false });
+	const { component } = await openMenu();
+	component.handleInput("\x1b[B"); // Tool rows
+	component.handleInput("\x1b[B"); // File changes
+	component.handleInput(" ");
+	assert.equal(settings().keepFileChanges, true, "the file records the change");
+	assert.ok((await settledEdit("set-menu-1")).text().includes(HIDDEN_OUTPUT), "the transcript shows the block at once");
 });
 
 await runTests("settings.test.mjs");

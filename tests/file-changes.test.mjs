@@ -30,11 +30,12 @@ import {
 const hostRender = host.ToolExecutionComponent.prototype.render;
 
 const install = await loadExtension();
-const { api, emit } = createPi();
+const { api, commands, emit } = createPi();
 install(api);
 
 const ui = makeUi();
 const tool = makeTool(ui, { cwd: "/work/project" });
+const command = (arg) => commands.get("cc-tools").handler(arg, { ui });
 
 /** Settings the renderer already runs with. */
 let appliedSettings;
@@ -407,6 +408,23 @@ test("with the renderer off the setting changes nothing", async () => {
 
 	assert.deepEqual(make().render(80), hostRender.call(make(), 80), "pi draws the call itself");
 	assert.ok(make().render(80).join("\n").includes(HIDDEN_OUTPUT));
+});
+
+test("switching the setting updates settled runs at once", async () => {
+	await useSettings({ enabled: true, revealAll: false, keepFileChanges: false });
+	await settle([
+		["fc-toggle-1", "edit"],
+		["fc-toggle-2", "bash"],
+	]);
+	const box = tree();
+	box.add(finished("edit", "fc-toggle-1", EDIT_ARGS));
+	assert.ok(!box.text().includes(HIDDEN_OUTPUT), "the change is collapsed first");
+
+	await command("edit-keep");
+	assert.ok(box.text().includes(HIDDEN_OUTPUT), "the block appears without a restart");
+
+	await command("edit-collapse");
+	assert.ok(!box.text().includes(HIDDEN_OUTPUT), "and folds back");
 });
 
 await runTests("file-changes.test.mjs");

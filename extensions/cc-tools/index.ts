@@ -1333,12 +1333,15 @@ function installThinkingFilter(): void {
 
 /**
  * The `/cc-tools` menu: the settings list pi uses for its own /settings, with
- * this extension's two switches on it. Changes apply at once and are written to
- * the settings file by `persist`.
+ * this extension's three switches on it. Changes apply at once and are written
+ * to the settings file by `persist`.
  */
 async function showSettingsMenu(ctx: ExtensionContext, state: PatchState, persist: () => void): Promise<void> {
 	if (ctx.mode !== "tui") {
-		ctx.ui.notify("/cc-tools menu needs TUI mode; use /cc-tools on|off|toggle|reveal|hide", "error");
+		ctx.ui.notify(
+			"/cc-tools menu needs TUI mode; use /cc-tools on|off|toggle|reveal|hide|edit-keep|edit-collapse",
+			"error",
+		);
 		return;
 	}
 	const items: SettingItem[] = [
@@ -1356,6 +1359,13 @@ async function showSettingsMenu(ctx: ExtensionContext, state: PatchState, persis
 			currentValue: state.revealAll ? "all rows" : "live line",
 			values: ["live line", "all rows"],
 		},
+		{
+			id: "changes",
+			label: "File changes",
+			description: "keep: an edit or write call keeps the tool's own output once the turn is over; collapse: it folds into the summary",
+			currentValue: state.keepFileChanges ? "keep" : "collapse",
+			values: ["keep", "collapse"],
+		},
 	];
 	await ctx.ui.custom<void>((tui, theme, _keybindings, done) => {
 		const container = new Container();
@@ -1368,6 +1378,7 @@ async function showSettingsMenu(ctx: ExtensionContext, state: PatchState, persis
 			(id, value) => {
 				if (id === "enabled") state.enabled = value === "on";
 				else if (id === "rows") state.revealAll = value === "all rows";
+				else if (id === "changes") state.keepFileChanges = value === "keep";
 				persist();
 				tui.requestRender();
 			},
@@ -1606,23 +1617,28 @@ export default function (pi: ExtensionAPI) {
 		description: "Claude-Code-style tool rows settings (Ctrl+O expands)",
 		async handler(args: string, ctx: ExtensionContext) {
 			const option = args.trim().toLowerCase();
-			const allowed = ["on", "off", "toggle", "reveal", "hide"];
+			const allowed = ["on", "off", "toggle", "reveal", "hide", "edit-keep", "edit-collapse"];
 			if (!option) {
 				await showSettingsMenu(ctx, st, applyState);
 				return;
 			}
 			if (!allowed.includes(option)) {
-				ctx.ui.notify("Usage: /cc-tools [on|off|toggle|reveal|hide]", "error");
+				ctx.ui.notify("Usage: /cc-tools [on|off|toggle|reveal|hide|edit-keep|edit-collapse]", "error");
 				return;
 			}
 			if (option === "reveal") st.revealAll = true;
 			else if (option === "hide") st.revealAll = false;
+			else if (option === "edit-keep") st.keepFileChanges = true;
+			else if (option === "edit-collapse") st.keepFileChanges = false;
 			else if (option === "on") st.enabled = true;
 			else if (option === "off") st.enabled = false;
 			else st.enabled = !st.enabled;
 			applyState();
-			let status = "off";
-			if (st.enabled) status = st.revealAll ? "on · all rows" : "on · live line";
+			// Every answer names both states: after `edit-collapse` alone the user would
+			// otherwise have no sign that the setting changed at all.
+			const rows = st.revealAll ? "all rows" : "live line";
+			const changes = st.keepFileChanges ? "file changes kept" : "file changes collapsed";
+			const status = st.enabled ? `on · ${rows} · ${changes}` : `off · ${changes}`;
 			ctx.ui.notify(`cc-tools: ${status}`, "info");
 		},
 	});

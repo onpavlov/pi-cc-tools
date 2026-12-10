@@ -87,8 +87,9 @@ npm run typecheck # tsc --noEmit, no build step
 - Display-only. Never mutate messages, tool results or the session transcript. The only session
   write allowed is the `cc-tools-summary` custom entry holding the run's timings; counts are
   re-derived from assistant messages so replays stay correct.
-- The renderer settings (`enabled`, `revealAll`) persist to `cc-tools.json` in the agent directory
-  (`getAgentDir()`), written best-effort: a failed write must not affect the in-memory state.
+- The renderer settings (`enabled`, `revealAll`, `keepFileChanges`) persist to `cc-tools.json` in the
+  agent directory (`getAgentDir()`), written best-effort: a failed write must not affect the
+  in-memory state.
 - Patch state lives on `ToolExecutionComponent.prototype` under
   `Symbol.for("cc-tools:patch:v1")` (and the placeholder filter under
   `Symbol.for("cc-tools:thinking-filter:v1")`). Version the symbol key if the state shape changes
@@ -113,7 +114,7 @@ npm run typecheck # tsc --noEmit, no build step
 - No `TODO`/`FIXME`/`XXX` left behind.
 - User-facing strings and timers described in `README.md` must stay in sync with the code —
   durations, phrase order (`thinking → search → read → edit → shell → todos/other → agents`),
-  and command names (`/cc-tools on|off|toggle|reveal|hide`).
+  and command names (`/cc-tools on|off|toggle|reveal|hide|edit-keep|edit-collapse`).
 - `CHANGELOG.md` does not exist; release notes carry the history.
 
 ---
@@ -123,6 +124,11 @@ npm run typecheck # tsc --noEmit, no build step
 - Only one call has a row at a time: the running one, or the newest finished one, which stays with
   a green check (red cross on failure) until the next call replaces it. The settle collapses it into
   the turn summary; the row must never blank out between consecutive calls.
+- With `keepFileChanges` on, a settled `edit`/`write` call draws the host's own renderer instead of
+  the summary fold — the same block `Ctrl+O` shows; a call that is last in the turn keeps the
+  summary band underneath. That is history, not a second activity row: the
+  slot and the one-row rule still hold while the run is open, the block appears only once the turn
+  is over, and only the summary band toggles the row mode (a click inside the block belongs to pi).
 - The activity area keeps a fixed three-line slot while the run is open (`LIVE_SLOT_LINES`), and the
   slot is handed to the successor without a frame where two rows or no row occupies it; the
   reservation is dropped at settle. Container tracking (`cc-tools:parent:v1`) is what makes the

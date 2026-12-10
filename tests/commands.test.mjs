@@ -2,7 +2,19 @@
  * User-facing controls: the /cc-tools command and clicking the summary row.
  */
 import assert from "node:assert/strict";
-import { createPi, loadExtension, makeTool, makeUi, runTests, test, toolResult, tree, HIDDEN_OUTPUT } from "./harness.mjs";
+import { readFileSync } from "node:fs";
+import {
+	HIDDEN_OUTPUT,
+	SETTINGS_PATH,
+	createPi,
+	loadExtension,
+	makeTool,
+	makeUi,
+	runTests,
+	test,
+	toolResult,
+	tree,
+} from "./harness.mjs";
 
 const install = await loadExtension();
 const { api, commands, emit } = createPi();
@@ -21,6 +33,7 @@ const ui = makeUi({
 const tool = makeTool(ui, { cwd: "/work/project" });
 const command = (arg) => commands.get("cc-tools").handler(arg, { ui });
 const lastNotice = () => notices.at(-1);
+const settings = () => JSON.parse(readFileSync(SETTINGS_PATH, "utf8"));
 
 async function settledRun() {
 	await emit("session_start", {}, { ui, sessionManager: { getBranch: () => [] } });
@@ -48,31 +61,31 @@ test("the command is registered with a description", async () => {
 test("off restores host rendering and on brings the compact rows back", async () => {
 	const { box } = await settledRun();
 	await command("off");
-	assert.equal(lastNotice().message, "cc-tools: off");
+	assert.equal(lastNotice().message, "cc-tools: off · file changes collapsed");
 	assert.equal(lastNotice().level, "info");
 	assert.ok(box.text().includes(HIDDEN_OUTPUT), "host renderer shows the output again");
 
 	await command("on");
-	assert.equal(lastNotice().message, "cc-tools: on · live line");
+	assert.equal(lastNotice().message, "cc-tools: on · live line · file changes collapsed");
 	assert.ok(!box.text().includes(HIDDEN_OUTPUT));
 });
 
 test("toggle flips the state each time", async () => {
 	await command("on");
 	await command("toggle");
-	assert.equal(lastNotice().message, "cc-tools: off");
+	assert.equal(lastNotice().message, "cc-tools: off · file changes collapsed");
 	await command("toggle");
-	assert.equal(lastNotice().message, "cc-tools: on · live line");
+	assert.equal(lastNotice().message, "cc-tools: on · live line · file changes collapsed");
 });
 
 test("reveal and hide switch between compact rows and the call list", async () => {
 	const { box } = await settledRun();
 	await command("reveal");
-	assert.equal(lastNotice().message, "cc-tools: on · all rows");
+	assert.equal(lastNotice().message, "cc-tools: on · all rows · file changes collapsed");
 	assert.match(box.rows()[0], /Running git/, "revealed row names the call");
 
 	await command("hide");
-	assert.equal(lastNotice().message, "cc-tools: on · live line");
+	assert.equal(lastNotice().message, "cc-tools: on · live line · file changes collapsed");
 	assert.match(box.rows()[0], /ran 1 shell command/);
 });
 
@@ -89,10 +102,61 @@ test("revealed rows never leak tool output and mark errors", async () => {
 	assert.ok(call);
 });
 
+test("edit-keep and edit-collapse persist the setting", async () => {
+	await command("edit-keep");
+	assert.equal(settings().keepFileChanges, true, "the file records the setting");
+	assert.equal(lastNotice().message, "cc-tools: on · live line · file changes kept");
+
+	await command("edit-collapse");
+	assert.equal(settings().keepFileChanges, false);
+	assert.equal(lastNotice().message, "cc-tools: on · live line · file changes collapsed");
+});
+
+test("every answer names the file changes state", async () => {
+	await command("edit-keep");
+	await command("off");
+	assert.equal(lastNotice().message, "cc-tools: off · file changes kept");
+
+	await command("on");
+	await command("reveal");
+	assert.equal(lastNotice().message, "cc-tools: on · all rows · file changes kept");
+
+	await command("edit-collapse");
+	assert.equal(lastNotice().message, "cc-tools: on · all rows · file changes collapsed");
+
+	await command("hide");
+	assert.equal(lastNotice().message, "cc-tools: on · live line · file changes collapsed");
+});
+
+test("the usage line lists the file change shortcuts", async () => {
+	await command("edit-keep");
+	const before = readFileSync(SETTINGS_PATH, "utf8");
+	await emit("session_start", {}, { ui, sessionManager: { getBranch: () => [] } });
+	await emit("before_agent_start", { messageType: "user" }, { ui });
+	await emit(
+		"message_end",
+		{ message: { role: "assistant", content: [{ type: "toolCall", id: "cmd-usage-1", name: "edit", arguments: {} }] } },
+		{ ui },
+	);
+	await emit("agent_before_settle", {}, { ui });
+	const box = tree();
+	const call = box.add(tool("edit", "cmd-usage-1", { path: "/work/project/src/a.ts" }));
+	call.markExecutionStarted();
+	call.updateResult(toolResult({ durationMs: 900 }));
+	assert.ok(box.text().includes(HIDDEN_OUTPUT), "the setting keeps the block");
+
+	await command("edit-kep");
+	assert.equal(lastNotice().level, "error");
+	assert.equal(lastNotice().message, "Usage: /cc-tools [on|off|toggle|reveal|hide|edit-keep|edit-collapse]");
+	assert.equal(readFileSync(SETTINGS_PATH, "utf8"), before, "the file is not rewritten");
+	assert.ok(box.text().includes(HIDDEN_OUTPUT), "the setting itself is left alone");
+	await command("edit-collapse");
+});
+
 test("an unknown option is rejected without changing state", async () => {
 	await command("on");
 	await command("onf");
-	assert.equal(lastNotice().message, "Usage: /cc-tools [on|off|toggle|reveal|hide]");
+	assert.equal(lastNotice().message, "Usage: /cc-tools [on|off|toggle|reveal|hide|edit-keep|edit-collapse]");
 	assert.equal(lastNotice().level, "error");
 	assert.equal((await settledRun()).box.rows().length > 0, true, "renderer still active");
 });

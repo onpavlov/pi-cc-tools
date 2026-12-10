@@ -133,19 +133,44 @@ Rows are separated by a blank line and pass through `ROW_PAD` like the live row;
 truncated at the render width. A shell command that starts with `cd … &&` previews the actionable
 program (`Running rg`, not `Running cd`).
 
+**Kept file changes** — choose `keep` in the `File changes` row of `/cc-tools` (or run
+`/cc-tools edit-keep`) and a finished turn stops folding `edit` and `write` calls into the summary
+band: each one stays in the transcript as the block Pi itself draws — the diff of a patch, the first
+lines of a written file, whatever a custom tool renderer prints:
+
+```text
+ edit src/config.ts
+
+  @@ -12,3 +12,4 @@
+  export function load() {
+-   return read("config.json");
++   return read(process.env.CONFIG ?? "config.json");
+  }
+
+ ○ edited 1 file, ran 4 shell commands
+ ─────────────────────────────────────────────────────────────────────────────────────
+```
+
+The block appears only once the turn is over, so the activity area still holds one line and its
+fixed height while tools run. In `all rows` the same call replaces its row with that block, and a
+call that is last in the turn keeps the summary band underneath. Clicks inside the block stay with
+Pi (they expand the call); only the summary band toggles the row mode.
+
 ## Controls
 
 | Action | Effect |
 | --- | --- |
-| `/cc-tools` | Open a settings menu (like `/settings`): renderer on/off, live line vs all rows |
+| `/cc-tools` | Open a settings menu (like `/settings`): renderer on/off, live line vs all rows, file changes keep vs collapse |
 | `/cc-tools on` · `off` · `toggle` | Shortcut: enable or disable the renderer |
 | `/cc-tools reveal` · `hide` | Show every call as its own row, or collapse to the live line |
+| `/cc-tools edit-keep` · `edit-collapse` | Keep `edit`/`write` output in the transcript, or fold it into the summary |
 | Click the summary row | Toggle the same reveal |
 | `Ctrl+O` on a call | Expand that call to Pi's full output |
 
-Both settings are saved: the renderer state and the row mode go to
+All three settings are saved: the renderer state, the row mode and the file-changes mode go to
 `~/.pi/agent/cc-tools.json` (`$PI_CODING_AGENT_DIR` when pi runs with its own agent directory) and
-are restored on the next start. The command-line shortcuts write the same file.
+are restored on the next start. The command-line shortcuts write the same file. Every answer of the
+command names the file-changes state — and the row mode too while the renderer is on.
 
 ## How counting works
 
@@ -180,7 +205,7 @@ when the elapsed timer arms and fires, and what a settle persisted.
 ## Development
 
 ```bash
-npm test        # 171 offline tests, no model and no terminal
+npm test        # 177 offline tests, no model and no terminal
 ```
 
 The tests import the extension through `jiti` the same way Pi does, drive lifecycle events through a
