@@ -128,8 +128,7 @@ let reloads = 0;
  * session ownership), so a repeated event changes nothing and the newest
  * copy's handler only repeats what the others already did.
  */
-export async function reloadExtension() {
-	const source = readFileSync(EXTENSION_PATH, "utf8");
+export async function reloadExtension(source = readFileSync(EXTENSION_PATH, "utf8")) {
 	const path = join(tmpdir(), `cc-tools-reload-${process.pid}-${(reloads += 1)}.ts`);
 	writeFileSync(path, source);
 	try {

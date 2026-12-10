@@ -68,6 +68,16 @@ async function openMenu() {
 	return { component: mounted, wasClosed: () => closed };
 }
 
+/**
+ * Write the settings file and install a fresh copy of the extension: the
+ * running module's install returns early and would keep the old file.
+ */
+async function applySettingsFile(contents) {
+	writeFileSync(SETTINGS_PATH, typeof contents === "string" ? contents : `${JSON.stringify(contents)}\n`);
+	const factory = await evaluateExtension();
+	factory(api);
+}
+
 // ---------------------------------------------------------------------------
 test("outside the TUI the menu points at the shortcuts", async () => {
 	const notices = [];
@@ -138,16 +148,6 @@ async function settledEdit(id) {
 	call.markExecutionStarted();
 	call.updateResult(toolResult({ durationMs: 1200 }));
 	return box;
-}
-
-/**
- * Write the settings file and install a fresh copy of the extension: the
- * running module's install returns early and would keep the old file.
- */
-async function applySettingsFile(contents) {
-	writeFileSync(SETTINGS_PATH, typeof contents === "string" ? contents : `${JSON.stringify(contents)}\n`);
-	const factory = await evaluateExtension();
-	factory(api);
 }
 
 test("a settings file written before the setting existed still loads", async () => {

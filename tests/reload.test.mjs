@@ -5,17 +5,15 @@
  * of the script loads on top of a running one.
  */
 import assert from "node:assert/strict";
-import { readFileSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { readFileSync } from "node:fs";
 import {
 	EXTENSION_PATH,
 	createPi,
 	host,
-	jiti,
 	loadExtension,
 	makeTool,
 	makeUi,
+	reloadExtension,
 	runTests,
 	test,
 	toolResult,
@@ -31,10 +29,8 @@ const tool = makeTool(ui, { cwd: "/work/project" });
 const { api, emit } = createPi();
 
 /** Evaluate the extension again, the way `/reload` does (new module, same prototype). */
-async function evaluateAgain(source) {
-	const path = join(tmpdir(), `cc-tools-reload-${process.pid}-${Math.random().toString(36).slice(2)}.ts`);
-	writeFileSync(path, source);
-	const factory = (await jiti.import(path)).default;
+async function evaluateAgain(source = readFileSync(EXTENSION_PATH, "utf8")) {
+	const factory = await reloadExtension(source);
 	const fresh = createPi();
 	factory(fresh.api);
 	return fresh;
@@ -87,7 +83,7 @@ test("a reload swaps the closures but keeps counters", async () => {
 	const runsBefore = state.runs.size;
 	const wrapperBefore = proto.render;
 
-	const reloaded = await evaluateAgain(readFileSync(EXTENSION_PATH, "utf8"));
+	const reloaded = await evaluateAgain();
 
 	assert.equal(proto[PATCH], state, "the state object survives the reload");
 	assert.notEqual(proto.render, wrapperBefore, "the stale closure is replaced");
@@ -111,7 +107,7 @@ test("a reload preserves completion timing without stacking result wrappers", as
 		call.updateResult(toolResult({ isError: true, durationMs: undefined }));
 		const originalUpdateResult = proto[PATCH].originalUpdateResult;
 		const wrapper = proto.updateResult;
-		await evaluateAgain(readFileSync(EXTENSION_PATH, "utf8"));
+		await evaluateAgain();
 		assert.notEqual(proto.updateResult, wrapper, "the result closure is replaced");
 		assert.equal(proto[PATCH].originalUpdateResult, originalUpdateResult, "no result wrapper is nested");
 		now += 60_000;
@@ -144,7 +140,7 @@ test("a reload rebuilds the thinking filter as well", async () => {
 	assert.ok(filterBefore?.originalRender, "the filter records what it wraps");
 	assert.ok(typeof filterBefore.originalRender === "function");
 
-	await evaluateAgain(readFileSync(EXTENSION_PATH, "utf8"));
+	await evaluateAgain();
 
 	const filterAfter = host.AssistantMessageComponent.prototype[FILTER];
 	assert.notEqual(filterAfter, filterBefore, "the filter closure is replaced");
@@ -159,7 +155,7 @@ test("a reload rebuilds parent tracking without stacking", async () => {
 	const trackingBefore = containerProto[TRACKING];
 	assert.ok(trackingBefore?.originalAddChild, "the tracker records the host addChild");
 
-	await evaluateAgain(readFileSync(EXTENSION_PATH, "utf8"));
+	await evaluateAgain();
 
 	const trackingAfter = containerProto[TRACKING];
 	assert.notEqual(trackingAfter, trackingBefore, "the tracker closure is replaced");
@@ -183,7 +179,7 @@ test("a reload that lost the run map draws the summary instead of fallback rows"
 		{ type: "custom", customType: "cc-tools-summary", data: { thinkingMs: 0, workedMs: 1200 } },
 	];
 	const ctx = { ui, sessionManager: { getBranch: () => branch } };
-	const reloaded = await evaluateAgain(readFileSync(EXTENSION_PATH, "utf8"));
+	const reloaded = await evaluateAgain();
 
 	await reloaded.emit("session_start", {}, ctx);
 	await reloaded.emit("session_shutdown", { reason: "reload" }, ctx);
@@ -199,7 +195,7 @@ test("a reload that lost the run map draws the summary instead of fallback rows"
 });
 
 test("an unknown call still falls back when the branch has no run for it", async () => {
-	const reloaded = await evaluateAgain(readFileSync(EXTENSION_PATH, "utf8"));
+	const reloaded = await evaluateAgain();
 	const emptyCtx = { ui, sessionManager: { getBranch: () => [] } };
 
 	await reloaded.emit("session_start", {}, emptyCtx);

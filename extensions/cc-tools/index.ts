@@ -1220,8 +1220,8 @@ function installPatch(): PatchState {
 			// last call still closes the run with the summary band underneath.
 			const rows = run && kept ? originalRender.call(this, width) : revealedRow(st, this, width);
 			if (run !== null && summary) {
-				// Only a block needs the guard below: a row drawn by us has nothing to
-				// click but the band.
+				// Only a host block needs the guard below: a click on a row we draw is
+				// the reveal gesture, exactly as it was before the setting existed.
 				this.__ccBandAt = run && kept ? rows.length + 1 : 0;
 				return [...rows, ...summaryRow(st, run, width)];
 			}
@@ -1277,7 +1277,10 @@ function installPatch(): PatchState {
 			// same component as the band, so a click inside the diff must stay pi's:
 			// pi expands the call, and switching every row to the other layout from a
 			// click on a line of code would be a surprise.
-			const bandAt = typeof this.__ccBandAt === "number" ? this.__ccBandAt : 0;
+			// `__ccBandAt` is the 1-based line where the band starts under a host block,
+			// written by the render that drew it; 0 (or no render yet) means the whole
+			// component is the reveal gesture, as before the setting existed.
+			const bandAt = this.__ccBandAt ?? 0;
 			const onBand = bandAt === 0 || event.y >= bandAt;
 			if (run?.finished && onBand && this.toolCallId === summaryOwner(run)) {
 				st.revealAll = !st.revealAll;
@@ -1362,7 +1365,7 @@ async function showSettingsMenu(ctx: ExtensionContext, state: PatchState, persis
 		{
 			id: "changes",
 			label: "File changes",
-			description: "keep: an edit or write call keeps the tool's own output once the turn is over; collapse: it folds into the summary",
+			description: "keep: a call that changes files keeps the tool's own output once the turn is over; collapse: it folds into the summary",
 			currentValue: state.keepFileChanges ? "keep" : "collapse",
 			values: ["keep", "collapse"],
 		},
