@@ -124,9 +124,9 @@ npm run typecheck # tsc --noEmit, no build step
 - Only one call has a row at a time: the running one, or the newest finished one, which stays with
   a green check (red cross on failure) until the next call replaces it. The settle collapses it into
   the turn summary; the row must never blank out between consecutive calls.
-- With `keepFileChanges` on, a settled `edit`/`write` call draws the host's own renderer instead of
-  the summary fold — the same block `Ctrl+O` shows; a call that is last in the turn keeps the
-  summary band underneath. That is history, not a second activity row: the
+- With `keepFileChanges` on, a settled call that changes files (`edit`, `write`, `apply_patch`,
+  `multi_edit`) draws the host's own renderer instead of the summary fold — the block Pi itself
+  draws for that call; a call that is last in the turn keeps the summary band underneath. That is history, not a second activity row: the
   slot and the one-row rule still hold while the run is open, the block appears only once the turn
   is over, and only the summary band toggles the row mode (a click inside the block belongs to pi).
 - The activity area keeps a fixed three-line slot while the run is open (`LIVE_SLOT_LINES`), and the

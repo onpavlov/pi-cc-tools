@@ -134,8 +134,9 @@ truncated at the render width. A shell command that starts with `cd … &&` prev
 program (`Running rg`, not `Running cd`).
 
 **Kept file changes** — choose `keep` in the `File changes` row of `/cc-tools` (or run
-`/cc-tools edit-keep`) and a finished turn stops folding `edit` and `write` calls into the summary
-band: each one stays in the transcript as the block Pi itself draws — the diff of a patch, the first
+`/cc-tools edit-keep`) and a finished turn stops folding the calls that change files (`edit`, `write`,
+`apply_patch`, `multi_edit`) into the summary band: each one stays in the transcript as the block Pi
+itself draws — the diff of a patch, the first
 lines of a written file, whatever a custom tool renderer prints:
 
 ```text
@@ -163,7 +164,7 @@ Pi (they expand the call); only the summary band toggles the row mode.
 | `/cc-tools` | Open a settings menu (like `/settings`): renderer on/off, live line vs all rows, file changes keep vs collapse |
 | `/cc-tools on` · `off` · `toggle` | Shortcut: enable or disable the renderer |
 | `/cc-tools reveal` · `hide` | Show every call as its own row, or collapse to the live line |
-| `/cc-tools edit-keep` · `edit-collapse` | Keep `edit`/`write` output in the transcript, or fold it into the summary |
+| `/cc-tools edit-keep` · `edit-collapse` | Keep the output of the calls that change files in the transcript, or fold it into the summary |
 | Click the summary row | Toggle the same reveal |
 | `Ctrl+O` on a call | Expand that call to Pi's full output |
 

@@ -130,13 +130,20 @@ test("the kept block is exactly the host render", async () => {
 
 test("a settled write keeps the host's own output", async () => {
 	await useSettings(KEEP);
-	await settle([["fc-write-1", "write"]]);
+	// A shell call after the write keeps the summary band off the write's own block.
+	await settle([
+		["fc-write-1", "write"],
+		["fc-write-2", "bash"],
+	]);
 	const box = tree();
-	box.add(finished("write", "fc-write-1", WRITE_ARGS));
+	const call = box.add(finished("write", "fc-write-1", WRITE_ARGS));
 
 	const rows = box.rows();
 	assert.ok(rows.some((row) => row.includes(HIDDEN_OUTPUT)));
 	assert.ok(!rows.some((row) => row.includes("Writing")));
+
+	const reference = finished("write", "fc-write-1", WRITE_ARGS);
+	assert.deepEqual(call.render(80), hostRender.call(reference, 80), "the block is the host render");
 });
 
 test("with the setting off a settled edit collapses as before", async () => {
