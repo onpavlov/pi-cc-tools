@@ -11,7 +11,7 @@
  */
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -116,6 +116,28 @@ export async function loadExtension() {
 	return module.default;
 }
 
+let reloads = 0;
+/**
+ * A fresh copy of the extension, the way pi's `/reload` evaluates it: a new
+ * module, hence a new load token, over the same patched prototype. Installing
+ * such a copy is the only way to make the renderer read the settings file
+ * again — the current module's install is a no-op.
+ *
+ * The copy may be installed into a stub `api` that already carries handlers of
+ * earlier copies: they all guard their work (`run.counted`, `run.finished`,
+ * session ownership), so a repeated event changes nothing and the newest
+ * copy's handler only repeats what the others already did.
+ */
+export async function reloadExtension() {
+	const source = readFileSync(EXTENSION_PATH, "utf8");
+	const path = join(tmpdir(), `cc-tools-reload-${process.pid}-${(reloads += 1)}.ts`);
+	writeFileSync(path, source);
+	try {
+		return (await jiti.import(path)).default;
+	} finally {
+		unlinkSync(path);
+	}
+}
 /** Create a tool component the way pi's interactive mode does. */
 export function makeTool(ui, options = {}) {
 	const cwd = options.cwd ?? homedir();
