@@ -4,7 +4,8 @@ Claude Code-style tool output for [Pi](https://github.com/earendil-works/pi). Wh
 the transcript shows a single line with what is happening right now and how long it has been
 running. The line stays when the call finishes — now carrying a green check — and is replaced by the
 next call, so a burst of short commands never leaves a blank gap. When the turn settles, the line
-collapses into one summary band above the answer.
+collapses into one summary band above the answer — unless file changes are kept in the transcript
+(see **Kept file changes** below).
 
 ```text
  ● Running npm · 4s
@@ -98,7 +99,8 @@ between calls, a settled call in a reopened run) leaves it blank instead of shri
 below (the streaming answer included) jumps while tools come and go. The reservation is dropped when
 the turn settles: the summary needs only its own gap.
 
-**When the turn settles** — the line collapses into the run's summary:
+**When the turn settles** — the line collapses into the run's summary; with `File changes` set to
+`keep`, the calls that changed files stay as blocks just above it:
 
 ```text
  ○ Thought for 15s, read 3 files, edited 1 file, ran 27 shell commands, used 6 todos, spawned 5 agents
