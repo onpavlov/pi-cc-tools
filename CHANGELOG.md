@@ -3,6 +3,36 @@
 Releases before `0.8.4` are documented in the GitHub release notes:
 https://github.com/onpavlov/pi-cc-tools/releases
 
+## 0.9.0 - 2026-12-10
+
+### Added
+
+- A third setting, `File changes` (`/cc-tools edit-keep` and `edit-collapse`): a finished turn keeps
+  `edit`, `write`, `apply_patch` and `multi_edit` calls in the transcript as the block Pi itself
+  draws — the diff of a patch, the first lines of a written file, whatever a custom tool renderer
+  prints — instead of folding them into the summary band.
+- The block appears only once the turn is over; a turn reopened for a retry keeps the blocks already
+  shown, `all rows` shows the same call as a block instead of a row, and the summary band stays
+  underneath the last call of a turn.
+- The menu gains the third row, and every answer of the command names the file-changes state
+  (`cc-tools: on · live line · file changes kept`).
+
+### Changed
+
+- A click inside a kept block stays with Pi (it expands the call); only the summary band switches
+  the row mode.
+- `countTool` takes the file-change tool set from `isFileChangeTool`, so the summary and the kept
+  blocks never disagree.
+
+### Tests
+
+- 177 offline tests, 14 files: `tests/file-changes.test.mjs` (new, 18 tests) covers the block, its
+  order, the summary band, custom renderers, `Ctrl+O`, open and reopened turns, all rows, replay,
+  `/reload`, counters, the renderer off, switching the setting mid-session and the click guard; the
+  settings and command tests cover the menu row, the shortcuts, the answer format and the settings
+  file. The harness gained `reloadExtension()`, a fresh copy of the extension the way `/reload`
+  evaluates it.
+
 ## 0.8.6 - 2026-11-11
 
 ### Fixed
